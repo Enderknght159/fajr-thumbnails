@@ -156,6 +156,9 @@
   };
 
   const thumbs = {};
+  const fullThumbs = {};
+  let fullBase = null;
+  let fullLoadPromise = null;
   const els = {};
 
   /* ------------------------------------------------------------------ */
@@ -438,6 +441,16 @@
   /* Assets                                                             */
   /* ------------------------------------------------------------------ */
 
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`تعذّر تحميل ${src}`));
+      img.src = src;
+    });
+  }
+
   async function initAssets() {
     try {
       if (document.fonts && document.fonts.load) {
@@ -450,8 +463,8 @@
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
     } catch { /* fonts are best-effort */ }
 
-    // On file:// we use the embedded data URLs (never tainted canvas).
-    // On HTTP(S) the images load in parallel from the smaller WebP files.
+    // file:// uses the embedded data URLs (never tainted canvas).
+    // HTTP(S) loads small preview plates first and the full plates in the background.
     const useEmbedded = location.protocol === 'file:';
     if (useEmbedded && !window.FAJR_THUMBS) {
       try {
@@ -462,29 +475,21 @@
     const builtIns = SUBJECTS.filter((s) => !s.custom);
     const results = await Promise.allSettled(builtIns.map(async (subject) => {
       const embedded = useEmbedded && window.FAJR_THUMBS && window.FAJR_THUMBS[subject.key];
-      const source = embedded || `assets/thumbs/${subject.key}.webp`;
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = source;
-      try {
-        await img.decode();
-      } catch {
-        await new Promise((resolve, reject) => {
-          img.onload = resolve;
-          img.onerror = () => reject(new Error(`تعذّر تحميل قالب ${subject.name}`));
-        });
-      }
+      const source = embedded || (useEmbedded
+        ? `assets/thumbs/${subject.key}.webp`
+        : `assets/thumbs/preview/${subject.key}.webp`);
+      const img = await loadImage(source);
       thumbs[subject.key] = img;
+      if (useEmbedded) fullThumbs[subject.key] = img;
     }));
 
     const baseEmbedded = useEmbedded && window.FAJR_THUMBS && window.FAJR_THUMBS.__base;
-    const baseSource = baseEmbedded || 'assets/bg.webp';
+    const baseSource = baseEmbedded || (useEmbedded ? 'assets/bg.webp' : 'assets/bg-preview.webp');
     let baseFailed = false;
     try {
-      const baseImg = new Image();
-      baseImg.src = baseSource;
-      await baseImg.decode();
+      const baseImg = await loadImage(baseSource);
       thumbs.__base = baseImg;
+      if (useEmbedded) fullBase = baseImg;
     } catch {
       baseFailed = true;
     }
@@ -495,6 +500,35 @@
       showToast('تعذّر تحميل بعض القوالب', 'أعد فتح الموقع أو تأكد من وجود مجلد assets.', 'error');
     }
     renderPreview();
+    if (!useEmbedded) setTimeout(() => { ensureFullAssets().catch(() => {}); }, 1200);
+  }
+
+  async function ensureFullAssets() {
+    const builtIns = SUBJECTS.filter((s) => !s.custom);
+    const missing = builtIns.filter((s) => !fullThumbs[s.key]);
+    if (!missing.length && fullBase) return;
+    if (fullLoadPromise) return fullLoadPromise;
+    fullLoadPromise = (async () => {
+      const useEmbedded = location.protocol === 'file:' && window.FAJR_THUMBS;
+      if (useEmbedded) {
+        for (const s of builtIns) if (thumbs[s.key]) fullThumbs[s.key] = thumbs[s.key];
+        if (thumbs.__base) fullBase = thumbs.__base;
+        return;
+      }
+      await Promise.allSettled(missing.map(async (s) => {
+        try {
+          fullThumbs[s.key] = await loadImage(`assets/thumbs/${s.key}.webp`);
+        } catch { /* keep the preview fallback */ }
+      }));
+      if (!fullBase) {
+        try { fullBase = await loadImage('assets/bg.webp'); } catch { /* ignore */ }
+      }
+    })();
+    try {
+      await fullLoadPromise;
+    } finally {
+      fullLoadPromise = null;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -505,7 +539,7 @@
     const shownBook = (bookTitle && String(bookTitle).trim()) || subject.book;
     const useStaticPlate = !subject.custom && thumbs[subject.key] && bookMatches(subject, shownBook);
     if (useStaticPlate) {
-      const img = thumbs[subject.key];
+      const img = (scale >= 1 && fullThumbs[subject.key]) || thumbs[subject.key];
       const layout = LAYOUT[subject.key];
       if (!img || !layout) return;
       const ctx = canvas.getContext('2d');
@@ -549,8 +583,10 @@
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    if (thumbs.__base) ctx.drawImage(thumbs.__base, 0, 0, w, h);
-    else {
+    if (thumbs.__base) {
+      const baseImg = (scale >= 1 && fullBase) || thumbs.__base;
+      ctx.drawImage(baseImg, 0, 0, w, h);
+    } else {
       ctx.fillStyle = '#efe7d5';
       ctx.fillRect(0, 0, w, h);
     }
@@ -1547,6 +1583,7 @@
     els.lightbox.hidden = false;
     document.body.style.overflow = 'hidden';
     renderLightbox();
+    ensureFullAssets().then(() => { if (!els.lightbox.hidden) renderLightbox(); }).catch(() => {});
     els.lightboxDownload.focus();
   }
 
@@ -1761,6 +1798,11 @@
     const usedNames = new Set();
 
     try {
+      title.textContent = 'جارٍ تحميل القوالب بدقة كاملة…';
+      meta.textContent = 'تحضير…';
+      await ensureFullAssets();
+      title.textContent = list.length > 1 ? 'جارٍ تجهيز الثمبنيلات…' : 'جارٍ تجهيز الثمبنيل…';
+      meta.textContent = `0 من ${list.length}`;
       for (let i = 0; i < list.length; i++) {
         const { subject, number, book: bookTitle } = list[i];
         drawThumb(canvas, subject, number, dateISO, 1, bookTitle);
