@@ -319,6 +319,16 @@
     });
   }
 
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error(`تعذّر تحميل ${src}`));
+      document.head.appendChild(script);
+    });
+  }
+
   function sanitizeFileName(name) {
     return String(name).replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim();
   }
@@ -355,6 +365,7 @@
       tabScheduleCount: 'tabScheduleCount',
       previewGrid: 'previewGrid',
       previewEmpty: 'previewEmpty',
+      previewLoading: 'previewLoading',
       previewStatus: 'previewStatus',
       btnPreviewSelectAll: 'btnPreviewSelectAll',
       btnPreviewClear: 'btnPreviewClear',
@@ -439,9 +450,19 @@
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
     } catch { /* fonts are best-effort */ }
 
+    // On file:// we use the embedded data URLs (never tainted canvas).
+    // On HTTP(S) the images load in parallel from the smaller WebP files.
+    const useEmbedded = location.protocol === 'file:';
+    if (useEmbedded && !window.FAJR_THUMBS) {
+      try {
+        await loadScript('assets/js/thumbs-data.js');
+      } catch { /* fall back to file paths below */ }
+    }
+
     const builtIns = SUBJECTS.filter((s) => !s.custom);
     const results = await Promise.allSettled(builtIns.map(async (subject) => {
-      const source = (window.FAJR_THUMBS && window.FAJR_THUMBS[subject.key]) || `assets/thumbs/${subject.key}.webp`;
+      const embedded = useEmbedded && window.FAJR_THUMBS && window.FAJR_THUMBS[subject.key];
+      const source = embedded || `assets/thumbs/${subject.key}.webp`;
       const img = new Image();
       img.decoding = 'async';
       img.src = source;
@@ -456,7 +477,8 @@
       thumbs[subject.key] = img;
     }));
 
-    const baseSource = (window.FAJR_THUMBS && window.FAJR_THUMBS.__base) || 'assets/bg.webp';
+    const baseEmbedded = useEmbedded && window.FAJR_THUMBS && window.FAJR_THUMBS.__base;
+    const baseSource = baseEmbedded || 'assets/bg.webp';
     let baseFailed = false;
     try {
       const baseImg = new Image();
@@ -1184,7 +1206,14 @@
   }
 
   function renderPreview() {
-    if (!state.assetsReady) return;
+    if (!state.assetsReady) {
+      els.previewLoading.hidden = false;
+      els.previewGrid.hidden = true;
+      els.previewEmpty.hidden = true;
+      els.previewStatus.textContent = 'جارٍ تحميل القوالب…';
+      return;
+    }
+    els.previewLoading.hidden = true;
     const items = visibleSubjects();
     els.previewGrid.replaceChildren();
     els.previewEmpty.hidden = items.length !== 0;

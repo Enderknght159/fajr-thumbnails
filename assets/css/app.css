@@ -380,6 +380,8 @@ input[type="number"]::-webkit-outer-spin-button,input[type="number"]::-webkit-in
 .status-note{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px}
 .status-note .dot{width:6px;height:6px}
 .preview-toolbar__actions{display:flex;gap:6px}
+.preview-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:64px 24px;border:1px solid var(--line);border-radius:20px;background:rgba(255,253,248,.55);color:var(--muted);font-size:12px}
+.preview-loading .spinner{width:30px;height:30px;border-width:2.5px}
 
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 .thumb-card{
