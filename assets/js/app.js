@@ -473,34 +473,44 @@
     }
 
     const builtIns = SUBJECTS.filter((s) => !s.custom);
-    const results = await Promise.allSettled(builtIns.map(async (subject) => {
+
+    // Show the shell immediately; each visible card fills in as its plate arrives.
+    state.assetsReady = true;
+    renderPreview();
+
+    let failures = 0;
+    const previewJobs = builtIns.map((subject) => {
       const embedded = useEmbedded && window.FAJR_THUMBS && window.FAJR_THUMBS[subject.key];
       const source = embedded || (useEmbedded
         ? `assets/thumbs/${subject.key}.webp`
         : `assets/thumbs/preview/${subject.key}.webp`);
-      const img = await loadImage(source);
-      thumbs[subject.key] = img;
-      if (useEmbedded) fullThumbs[subject.key] = img;
-    }));
+      return loadImage(source)
+        .then((img) => {
+          thumbs[subject.key] = img;
+          if (useEmbedded) fullThumbs[subject.key] = img;
+          schedulePreview();
+        })
+        .catch(() => { failures += 1; });
+    });
 
     const baseEmbedded = useEmbedded && window.FAJR_THUMBS && window.FAJR_THUMBS.__base;
     const baseSource = baseEmbedded || (useEmbedded ? 'assets/bg.webp' : 'assets/bg-preview.webp');
-    let baseFailed = false;
-    try {
-      const baseImg = await loadImage(baseSource);
-      thumbs.__base = baseImg;
-      if (useEmbedded) fullBase = baseImg;
-    } catch {
-      baseFailed = true;
-    }
+    previewJobs.push(
+      loadImage(baseSource)
+        .then((img) => {
+          thumbs.__base = img;
+          if (useEmbedded) fullBase = img;
+          schedulePreview();
+        })
+        .catch(() => { failures += 1; })
+    );
 
-    const failed = results.filter((r) => r.status === 'rejected');
-    state.assetsReady = true;
-    if (failed.length || baseFailed) {
-      showToast('تعذّر تحميل بعض القوالب', 'أعد فتح الموقع أو تأكد من وجود مجلد assets.', 'error');
-    }
-    renderPreview();
-    if (!useEmbedded) setTimeout(() => { ensureFullAssets().catch(() => {}); }, 1200);
+    Promise.allSettled(previewJobs).then(() => {
+      if (failures) {
+        showToast('تعذّر تحميل بعض القوالب', 'أعد فتح الموقع أو تأكد من وجود مجلد assets.', 'error');
+      }
+      if (!useEmbedded) ensureFullAssets().catch(() => {});
+    });
   }
 
   async function ensureFullAssets() {
@@ -1263,25 +1273,38 @@
       card.dataset.key = subject.key;
       card.dataset.index = String(index);
 
+      const isCustom = !!subject.custom;
+      const staticMatch = !isCustom && bookMatches(subject, bookTitle);
+      const ready = staticMatch ? !!thumbs[subject.key] : !!thumbs.__base;
+
       const media = document.createElement('div');
       media.className = 'thumb-card__media';
-      const canvas = document.createElement('canvas');
-      canvas.width = 960;
-      canvas.height = 540;
-      canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', `معاينة ثمبنيل ${subject.name} بتاريخ ${formatDate(state.date)} — الدرس ${number}`);
-      media.appendChild(canvas);
+      let canvas = null;
+      if (ready) {
+        canvas = document.createElement('canvas');
+        canvas.width = 960;
+        canvas.height = 540;
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', `معاينة ثمبنيل ${subject.name} بتاريخ ${formatDate(state.date)} — الدرس ${number}`);
+        media.appendChild(canvas);
 
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'thumb-card__open';
-      openBtn.setAttribute('aria-label', `عرض ثمبنيل ${subject.name} بالحجم الكامل`);
-      openBtn.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>';
-      openBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openLightbox(index);
-      });
-      media.appendChild(openBtn);
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'thumb-card__open';
+        openBtn.setAttribute('aria-label', `عرض ثمبنيل ${subject.name} بالحجم الكامل`);
+        openBtn.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>';
+        openBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openLightbox(index);
+        });
+        media.appendChild(openBtn);
+      } else {
+        media.classList.add('is-loading');
+        const skeleton = document.createElement('div');
+        skeleton.className = 'thumb-skeleton';
+        skeleton.innerHTML = '<div class="spinner" aria-hidden="true"></div><span>جارٍ تحميل القالب…</span>';
+        media.appendChild(skeleton);
+      }
 
       const body = document.createElement('div');
       body.className = 'thumb-card__body';
@@ -1310,22 +1333,30 @@
       dl.className = 'dl-btn';
       dl.setAttribute('aria-label', `تحميل ثمبنيل ${subject.name}`);
       dl.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-download"/></svg>';
-      dl.addEventListener('click', (e) => {
-        e.stopPropagation();
-        exportItems([item], state.date);
-      });
+      if (ready) {
+        dl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          exportItems([item], state.date);
+        });
+      } else {
+        dl.disabled = true;
+      }
       side.append(badge, dl);
 
       body.append(textWrap, side);
       card.append(media, body);
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('button')) return;
-        openLightbox(index);
-      });
+      if (ready) {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          openLightbox(index);
+        });
+      }
       frag.appendChild(card);
 
       // Draw after the card is in the document for correct sizing.
-      requestAnimationFrame(() => drawThumb(canvas, subject, number, state.date, 0.5, bookTitle));
+      if (ready && canvas) {
+        requestAnimationFrame(() => drawThumb(canvas, subject, number, state.date, 0.5, bookTitle));
+      }
     });
 
     els.previewGrid.appendChild(frag);
