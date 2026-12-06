@@ -1537,7 +1537,7 @@
     els.dateInput.value = iso;
     const entry = findEntry(iso);
     if (sync) {
-      if (entry && hasLessons(entry)) {
+      if (entry && (hasLessons(entry) || entry.note)) {
         applyScheduleEntry(entry, notify);
       } else if (entry) {
         els.scheduleSync.hidden = false;
@@ -2219,7 +2219,7 @@
       writeJSON(LS.scheduleMeta, state.scheduleMeta);
       if (!state.userTouched) {
         const entry = findEntry(state.date);
-        if (entry && hasLessons(entry)) {
+        if (entry && (hasLessons(entry) || entry.note)) {
           state.books = Object.fromEntries(SUBJECTS.map((s) => [s.key, entry.books?.[s.key] || '']));
           applyScheduleEntry(entry);
         }
@@ -2423,7 +2423,7 @@
       const today = todayISO();
       state.date = today;
       const entry = findEntry(today);
-      if (entry && hasLessons(entry)) {
+      if (entry && (hasLessons(entry) || entry.note)) {
         applyScheduleEntry(entry);
       } else {
         state.uniform = '1';
@@ -2484,7 +2484,7 @@
       if (!isoParts(iso)) return;
       state.date = iso;
       const entry = findEntry(iso);
-      if (entry && hasLessons(entry)) {
+      if (entry && (hasLessons(entry) || entry.note)) {
         applyScheduleEntry(entry, true);
       } else if (entry) {
         els.scheduleSync.hidden = false;
@@ -2573,7 +2573,7 @@
 
     els.btnSyncAgain.addEventListener('click', () => {
       const entry = findEntry(state.date);
-      if (entry && hasLessons(entry)) {
+      if (entry && (hasLessons(entry) || entry.note)) {
         applyScheduleEntry(entry, true);
         renderAll();
         saveSettingsSoon();
