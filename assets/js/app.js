@@ -2679,6 +2679,8 @@
       if (e.key === 'Escape') {
         if (!els.lightbox.hidden) closeLightbox();
         else if (!els.importModal.hidden) closeImportModal();
+        else if (!els.templateModal.hidden) closeTemplateModal();
+        else if (!els.dayModal.hidden) closeDayModal();
       }
       if (!els.lightbox.hidden) {
         if (e.key === 'ArrowRight') moveLightbox(-1);
