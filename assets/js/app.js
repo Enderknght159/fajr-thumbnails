@@ -28,6 +28,8 @@
 
   const DATE_FONT_SIZE = 52.512;
   const FONT_FAMILY = '"Hacen Algeria HD"';
+  const HAIRLINE_GAP = 30;
+  const HAIRLINE_MIN = 56;
   const LS = {
     settings: 'fajr.settings.v1',
     schedule: 'fajr.schedule.v1',
@@ -263,8 +265,54 @@
   }
 
   function activeBook(subject) {
+    if (!subject) return '';
+    const bookLink = linkTarget(subject, 'book');
+    if (bookLink) {
+      const dayBook = state.books[bookLink.key];
+      const live = dayBook && String(dayBook).trim();
+      if (live) return live;
+      return bookLink.book || subject.book;
+    }
     const custom = state.books[subject.key];
     return custom && String(custom).trim() ? String(custom).trim() : subject.book;
+  }
+
+  function linkTarget(subject, field) {
+    if (!subject || !subject.custom) return null;
+    const key = field === 'book' ? subject.linkBook : subject.linkNumber;
+    if (!key || key === subject.key) return null;
+    const target = subjectByKey(key);
+    return target && !target.custom ? target : null;
+  }
+
+  function subjectNumber(subject) {
+    if (!subject) return '';
+    const target = linkTarget(subject, 'number');
+    const raw = target ? state.numbers[target.key] : state.numbers[subject.key];
+    return raw === '' || raw == null ? '' : String(raw);
+  }
+
+  function subjectIsOn(subject) {
+    if (!subject) return false;
+    const number = subjectNumber(subject);
+    if (number === '') return false;
+    const target = linkTarget(subject, 'number');
+    if (target) return !!state.enabled[target.key];
+    return !!state.enabled[subject.key];
+  }
+
+  function entryLesson(entry, subject) {
+    if (!entry || !entry.lessons || !subject) return null;
+    const target = linkTarget(subject, 'number');
+    const value = entry.lessons[target ? target.key : subject.key];
+    return value == null || value === '' ? null : value;
+  }
+
+  function entryBook(entry, subject) {
+    if (!entry || !subject) return '';
+    const target = linkTarget(subject, 'book');
+    const key = target ? target.key : subject.key;
+    return entry.books && entry.books[key] ? String(entry.books[key]) : '';
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -280,6 +328,14 @@
     ctx.lineTo(x, y + rr);
     ctx.quadraticCurveTo(x, y, x + rr, y);
     ctx.closePath();
+  }
+
+  // A short gold hairline that never touches the elements it separates.
+  function drawHairline(ctx, x1, x2, y) {
+    const width = x2 - x1;
+    if (!(width >= 8)) return;
+    ctx.fillStyle = 'rgba(191,163,90,.60)';
+    ctx.fillRect(x1, y, width, 4);
   }
 
   function safeLocalStorageGet(key) {
@@ -401,6 +457,8 @@
       templateModal: 'templateModal',
       templateName: 'templateName',
       templateBook: 'templateBook',
+      templateLinkNumber: 'templateLinkNumber',
+      templateLinkBook: 'templateLinkBook',
       templatePreview: 'templatePreview',
       templateError: 'templateError',
       btnSaveTemplate: 'btnSaveTemplate',
@@ -601,37 +659,58 @@
       ctx.fillRect(0, 0, w, h);
     }
 
+    // Measure where the "درس مادّة" label starts so the hairline can stop
+    // before it with a real safety gap (never under the text).
+    ctx.font = `400 ${plate.label.size}px ${FONT_FAMILY}`;
+    const labelText = 'درس مادّة';
+    const labelLeft = plate.label.right - ctx.measureText(labelText).width;
+
     if (!PLATE[subject.key]) {
       ctx.font = `400 ${plate.pill.size}px ${FONT_FAMILY}`;
       const textWidth = ctx.measureText(subject.name).width;
+      const maxPillW = Math.min(
+        720,
+        labelLeft - plate.pill.x - HAIRLINE_GAP * 2 - HAIRLINE_MIN
+      );
       plate.pill.w = Math.max(267, textWidth + 110);
-      if (plate.pill.w > 720) {
-        plate.pill.size *= 720 / plate.pill.w;
-        plate.pill.w = 720;
+      if (plate.pill.w > maxPillW) {
+        plate.pill.size *= Math.max(0.42, maxPillW / plate.pill.w);
+        plate.pill.w = Math.max(220, maxPillW);
+        // Keep the name vertically centred after the font shrink.
+        plate.pill.baseline = plate.pill.y + plate.pill.h / 2 + plate.pill.size * 0.373;
       }
     }
-
-    // Top hairline
-    ctx.fillStyle = 'rgba(191,163,90,.60)';
-    ctx.fillRect(plate.topLine.x1, plate.topLine.y, Math.max(0, plate.topLine.x2 - plate.topLine.x1), 4);
 
     // Subject pill
     roundRectPath(ctx, plate.pill.x, plate.pill.y, plate.pill.w, plate.pill.h, plate.pill.r);
     ctx.fillStyle = '#BFA35A';
     ctx.fill();
 
+    // Top hairline: pill edge → before the label, with an equal safety gap.
+    drawHairline(
+      ctx,
+      plate.pill.x + plate.pill.w + HAIRLINE_GAP,
+      labelLeft - HAIRLINE_GAP,
+      plate.topLine.y
+    );
+
     // Subject name
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.font = `400 ${plate.pill.size}px ${FONT_FAMILY}`;
-    ctx.fillText(subject.name, plate.pill.x + plate.pill.w / 2, plate.pill.baseline);
+    ctx.fillText(
+      subject.name,
+      plate.pill.x + plate.pill.w / 2,
+      plate.pill.baseline,
+      Math.max(80, plate.pill.w - 34)
+    );
 
     // "درس مادّة"
     ctx.textAlign = 'right';
     ctx.fillStyle = '#0F7C5A';
     ctx.font = `400 ${plate.label.size}px ${FONT_FAMILY}`;
-    ctx.fillText('درس مادّة', plate.label.right, plate.label.baseline);
+    ctx.fillText(labelText, plate.label.right, plate.label.baseline);
 
     // Book title, fitted to the safe width.
     ctx.font = `400 100px ${FONT_FAMILY}`;
@@ -651,9 +730,13 @@
     roundRectPath(ctx, plate.lessonPill.x, plate.lessonPill.y, plate.lessonPill.w, plate.lessonPill.h, plate.lessonPill.r);
     ctx.fill();
 
-    // Hairline between the date and lesson pills
-    ctx.fillStyle = 'rgba(191,163,90,.60)';
-    ctx.fillRect(plate.bottomLine.x1, plate.bottomLine.y, Math.max(0, plate.bottomLine.x2 - plate.bottomLine.x1), 4);
+    // Hairline between the date and lesson pills, inset from both pills.
+    drawHairline(
+      ctx,
+      plate.datePill.x + plate.datePill.w + HAIRLINE_GAP,
+      plate.lessonPill.x - HAIRLINE_GAP,
+      plate.bottomLine.y
+    );
 
     // Date
     ctx.fillStyle = '#ffffff';
@@ -686,14 +769,14 @@
 
   function visibleSubjects() {
     return SUBJECTS
-      .filter((s) => state.enabled[s.key] && state.numbers[s.key] !== '' && state.numbers[s.key] != null)
-      .map((s) => ({ subject: s, number: String(state.numbers[s.key]), book: activeBook(s) }));
+      .filter((s) => subjectIsOn(s))
+      .map((s) => ({ subject: s, number: subjectNumber(s), book: activeBook(s) }));
   }
 
   function computeUniform() {
     const nums = SUBJECTS
-      .filter((s) => state.enabled[s.key] && state.numbers[s.key] !== '' && state.numbers[s.key] != null)
-      .map((s) => String(state.numbers[s.key]));
+      .filter((s) => subjectIsOn(s))
+      .map((s) => subjectNumber(s));
     if (!nums.length) return '';
     return nums.every((n) => n === nums[0]) ? nums[0] : '';
   }
@@ -719,6 +802,9 @@
     }
     let visible = 0;
     for (const s of SUBJECTS) {
+      state.books[s.key] = entry.books && entry.books[s.key] ? String(entry.books[s.key]) : '';
+      // A template linked to another field always mirrors that field; never store its own copy.
+      if (linkTarget(s, 'number')) continue;
       const raw = entry.lessons ? entry.lessons[s.key] : null;
       const n = raw == null || raw === '' ? null : Number(raw);
       if (n != null && Number.isFinite(n) && n >= 0) {
@@ -729,7 +815,6 @@
         state.numbers[s.key] = '';
         state.enabled[s.key] = false;
       }
-      state.books[s.key] = entry.books && entry.books[s.key] ? String(entry.books[s.key]) : '';
     }
     state.uniform = computeUniform();
     els.scheduleSync.hidden = false;
@@ -788,6 +873,11 @@
       const lessons = {};
       const books = {};
       for (const s of SUBJECTS) {
+        if (linkTarget(s, 'number')) {
+          lessons[s.key] = null;
+          books[s.key] = '';
+          continue;
+        }
         const enabled = !!snapshotEnabled[s.key];
         const n = snapshotNumbers[s.key];
         lessons[s.key] = enabled && n !== '' && n != null ? Number(n) : null;
@@ -828,10 +918,15 @@
       row.className = 'subject-row' + (s.custom ? ' is-custom' : '');
       row.dataset.key = s.key;
 
+      const numberLink = linkTarget(s, 'number');
+      const bookLink = linkTarget(s, 'book');
+
       const check = document.createElement('input');
       check.type = 'checkbox';
-      check.checked = !!state.enabled[s.key];
+      check.checked = numberLink ? !!state.enabled[numberLink.key] : !!state.enabled[s.key];
+      check.disabled = !!numberLink;
       check.setAttribute('aria-label', `تضمين مادة ${s.name}`);
+      if (numberLink) check.title = `مرتبط برقم درس ${numberLink.name}`;
       check.addEventListener('change', () => {
         markUserTouched();
         state.enabled[s.key] = check.checked;
@@ -855,6 +950,17 @@
       book.className = 'subject-row__book';
       book.textContent = activeBook(s);
       text.append(name, book);
+      if (numberLink || bookLink) {
+        const link = document.createElement('span');
+        link.className = 'subject-row__link';
+        const parts = [];
+        if (numberLink) parts.push(`رقم: ${numberLink.name}`);
+        if (bookLink) parts.push(`كتاب: ${bookLink.name}`);
+        link.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-link"/></svg>';
+        link.appendChild(document.createTextNode(parts.join(' • ')));
+        link.title = 'مرتبط بالجدول — يتزامن تلقائيًا';
+        text.appendChild(link);
+      }
 
       const num = document.createElement('input');
       num.type = 'number';
@@ -862,9 +968,15 @@
       num.max = '9999';
       num.inputMode = 'numeric';
       num.className = 'subject-row__num';
-      num.value = state.numbers[s.key] ?? '';
+      num.value = subjectNumber(s) || '';
+      num.disabled = !!numberLink;
       num.setAttribute('aria-label', `رقم درس ${s.name}`);
+      if (numberLink) {
+        num.title = `يأتي رقم الدرس من ${numberLink.name}`;
+        num.setAttribute('aria-readonly', 'true');
+      }
       num.addEventListener('input', () => {
+        if (numberLink) return;
         const cleaned = num.value === '' ? '' : clampNumber(num.value, 0, 9999);
         if (cleaned === null && num.value !== '') return;
         markUserTouched();
@@ -911,12 +1023,16 @@
       const check = $('input[type="checkbox"]', row);
       const num = $('input[type="number"]', row);
       const bookEl = $('.subject-row__book', row);
-      const on = !!state.enabled[key];
+      const numberLink = subject && linkTarget(subject, 'number');
+      const on = subject ? subjectIsOn(subject) : false;
       row.classList.toggle('is-on', on);
-      if (check.checked !== on) check.checked = on;
-      const value = state.numbers[key] ?? '';
+      const checked = numberLink ? !!state.enabled[numberLink.key] : !!state.enabled[key];
+      if (check.checked !== checked) check.checked = checked;
+      if (check.disabled !== !!numberLink) check.disabled = !!numberLink;
+      const value = subject ? subjectNumber(subject) : '';
       if (num.value !== value) num.value = value;
-      num.placeholder = '—';
+      num.placeholder = numberLink ? '' : '—';
+      if (num.disabled !== !!numberLink) num.disabled = !!numberLink;
       if (subject && bookEl) bookEl.textContent = activeBook(subject);
     }
   }
@@ -959,9 +1075,11 @@
 
   function renderCustomTemplatesMeta() {
     if (!els.customTemplatesMeta) return;
-    const count = SUBJECTS.filter((s) => s.custom).length;
+    const customs = SUBJECTS.filter((s) => s.custom);
+    const count = customs.length;
+    const linked = customs.filter((s) => s.linkNumber || s.linkBook).length;
     els.customTemplatesMeta.textContent = count
-      ? `${count} قالب مخصص • يظهر في المواد وفي قالب Excel`
+      ? `${count} قالب مخصص${linked ? ` • ${linked} مرتبط بالجدول` : ''} • يظهر في المواد وفي قالب Excel`
       : 'أضف مادة جديدة واسم كتابها.';
   }
 
@@ -969,19 +1087,34 @@
   /* Custom templates                                                   */
   /* ------------------------------------------------------------------ */
 
+  function validLinkKey(raw, selfKey) {
+    if (!raw || raw === selfKey) return '';
+    const target = subjectByKey(String(raw));
+    return target && !target.custom ? target.key : '';
+  }
+
   function loadCustomSubjects() {
     const saved = readJSON(LS.subjects, []);
     if (!Array.isArray(saved)) return;
     for (const item of saved) {
-      if (!item || !item.name || !item.book) continue;
+      if (!item || !item.name) continue;
       const name = String(item.name).trim();
-      const book = String(item.book).trim();
-      if (!name || !book) continue;
+      const book = String(item.book || '').trim();
+      const linkNumberKey = validLinkKey(item.linkNumber, item.key);
+      const linkBookKey = validLinkKey(item.linkBook, item.key);
+      if (!name || (!book && !linkBookKey)) continue;
       if (SUBJECTS.some((s) => normalizeText(s.name) === normalizeText(name))) continue;
       const key = item.key && !SUBJECTS.some((s) => s.key === item.key)
         ? item.key
         : `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-      const subject = { key, name, book, custom: true };
+      const subject = {
+        key,
+        name,
+        book: book || subjectByKey(linkBookKey).book,
+        custom: true,
+        linkNumber: linkNumberKey,
+        linkBook: linkBookKey,
+      };
       SUBJECTS.push(subject);
       SUBJECT_HEADERS[key] = name;
       state.customSubjects.push(subject);
@@ -992,20 +1125,34 @@
   }
 
   function saveCustomSubjects() {
-    const list = SUBJECTS.filter((s) => s.custom).map((s) => ({ key: s.key, name: s.name, book: s.book }));
+    const list = SUBJECTS.filter((s) => s.custom).map((s) => ({
+      key: s.key,
+      name: s.name,
+      book: s.book,
+      linkNumber: s.linkNumber || '',
+      linkBook: s.linkBook || '',
+    }));
     writeJSON(LS.subjects, list);
   }
 
-  function addCustomSubject(name, book) {
+  function addCustomSubject(name, book, linkNumber = '', linkBook = '') {
     const cleanName = String(name || '').trim();
-    const cleanBook = String(book || '').trim();
+    const bookKey = validLinkKey(linkBook, '');
+    const cleanBook = String(book || '').trim() || (bookKey ? subjectByKey(bookKey).book : '');
     if (!cleanName) return { error: 'اكتب اسم المادة أولًا.' };
-    if (!cleanBook) return { error: 'اكتب اسم الكتاب أولًا.' };
+    if (!cleanBook) return { error: 'اكتب اسم الكتاب أو اربطه بحقل من الجدول.' };
     if (SUBJECTS.some((s) => normalizeText(s.name) === normalizeText(cleanName))) {
       return { error: 'توجد مادة بهذا الاسم بالفعل. اختر اسمًا مختلفًا.' };
     }
     const key = `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const subject = { key, name: cleanName, book: cleanBook, custom: true };
+    const subject = {
+      key,
+      name: cleanName,
+      book: cleanBook,
+      custom: true,
+      linkNumber: validLinkKey(linkNumber, key),
+      linkBook: bookKey,
+    };
     SUBJECTS.push(subject);
     SUBJECT_HEADERS[key] = cleanName;
     state.customSubjects.push(subject);
@@ -1020,6 +1167,7 @@
     renderCustomTemplatesMeta();
     renderHeader();
     schedulePreview();
+    saveCurrentDayToScheduleSoon();
     return { subject };
   }
 
@@ -1050,9 +1198,40 @@
     showToast('تم حذف القالب', subject.name, 'gold');
   }
 
+  function fillTemplateLinkOptions() {
+    const builtIns = SUBJECTS.filter((s) => !s.custom);
+    if (els.templateLinkNumber) {
+      const current = els.templateLinkNumber.value;
+      const first = els.templateLinkNumber.options[0];
+      els.templateLinkNumber.replaceChildren(first);
+      for (const s of builtIns) {
+        const opt = document.createElement('option');
+        opt.value = s.key;
+        opt.textContent = `${s.name} — رقم الدرس`;
+        els.templateLinkNumber.appendChild(opt);
+      }
+      els.templateLinkNumber.value = builtIns.some((s) => s.key === current) ? current : '';
+    }
+    if (els.templateLinkBook) {
+      const current = els.templateLinkBook.value;
+      const first = els.templateLinkBook.options[0];
+      els.templateLinkBook.replaceChildren(first);
+      for (const s of builtIns) {
+        const opt = document.createElement('option');
+        opt.value = s.key;
+        opt.textContent = `${s.name} — اسم الكتاب`;
+        els.templateLinkBook.appendChild(opt);
+      }
+      els.templateLinkBook.value = builtIns.some((s) => s.key === current) ? current : '';
+    }
+  }
+
   function openTemplateModal() {
     els.templateName.value = '';
     els.templateBook.value = '';
+    fillTemplateLinkOptions();
+    if (els.templateLinkNumber) els.templateLinkNumber.value = '';
+    if (els.templateLinkBook) els.templateLinkBook.value = '';
     els.templateError.hidden = true;
     els.templateModal.hidden = false;
     document.body.style.overflow = 'hidden';
@@ -1068,8 +1247,12 @@
   function renderTemplatePreview() {
     if (!els.templatePreview) return;
     const name = els.templateName.value.trim() || 'اسم المادة';
-    const book = els.templateBook.value.trim() || 'اسم الكتاب';
-    drawGenericPlate(els.templatePreview, { name, book, custom: true }, state.uniform || '1', state.date, book, 0.5);
+    const fixedBook = els.templateBook.value.trim() || 'اسم الكتاب';
+    const linkNumber = els.templateLinkNumber ? els.templateLinkNumber.value : '';
+    const linkBook = els.templateLinkBook ? els.templateLinkBook.value : '';
+    const draft = { name, book: fixedBook, custom: true, linkNumber, linkBook };
+    const number = subjectNumber(draft) || state.uniform || '1';
+    drawGenericPlate(els.templatePreview, draft, number, state.date, activeBook(draft), 0.5);
   }
 
   function scheduleTemplatePreview() {
@@ -1078,7 +1261,12 @@
   }
 
   function saveTemplateFromModal(downloadAfter = false) {
-    const result = addCustomSubject(els.templateName.value, els.templateBook.value);
+    const result = addCustomSubject(
+      els.templateName.value,
+      els.templateBook.value,
+      els.templateLinkNumber ? els.templateLinkNumber.value : '',
+      els.templateLinkBook ? els.templateLinkBook.value : ''
+    );
     if (result.error) {
       els.templateError.textContent = result.error;
       els.templateError.hidden = false;
@@ -1087,7 +1275,10 @@
     els.templateError.hidden = true;
     closeTemplateModal();
     const subject = result.subject;
-    showToast('تمت إضافة القالب', `${subject.name} — ${subject.book}`, 'success', {
+    const links = [];
+    if (subject.linkNumber) links.push(`رقم من ${subjectByKey(subject.linkNumber).name}`);
+    if (subject.linkBook) links.push(`كتاب من ${subjectByKey(subject.linkBook).name}`);
+    showToast('تمت إضافة القالب', `${subject.name} — ${subject.book}${links.length ? ` • ${links.join(' • ')}` : ''}`, 'success', {
       label: 'تحميل قالب Excel',
       onClick: () => downloadTemplate(),
     });
@@ -1105,8 +1296,8 @@
     state.editingDate = date;
     els.dayTitle.textContent = existing ? `تعديل يوم ${isolateLTR(formatDate(date))}` : 'إضافة يوم محلي';
     els.daySubtitle.textContent = existing
-      ? 'عدّل أرقام الدروس أو أسماء الكتب. الحفظ محلي فقط.'
-      : 'أضف يومًا إلى جدولك المحلي. الحفظ محلي فقط.';
+      ? 'عدّل أرقام الدروس أو أسماء الكتب. الحقول المرتبطة بالجدول للعرض فقط. الحفظ محلي فقط.'
+      : 'أضف يومًا إلى جدولك المحلي. الحقول المرتبطة بالجدول للعرض فقط. الحفظ محلي فقط.';
     els.dayDate.value = date;
     els.dayDate.disabled = !isNew;
     els.dayNo.value = existing && existing.dayNo != null ? String(existing.dayNo) : '';
@@ -1117,6 +1308,8 @@
       const row = document.createElement('div');
       row.className = 'day-subject-row';
       row.dataset.key = s.key;
+      const numberLink = linkTarget(s, 'number');
+      const bookLink = linkTarget(s, 'book');
       const name = document.createElement('span');
       name.className = 'day-subject-row__name';
       name.textContent = s.name;
@@ -1127,17 +1320,31 @@
       num.inputMode = 'numeric';
       num.dataset.role = 'number';
       num.placeholder = '—';
-      num.value = existing && existing.lessons && existing.lessons[s.key] != null
-        ? String(existing.lessons[s.key])
-        : '';
+      const linkedNum = numberLink && existing && existing.lessons
+        ? existing.lessons[numberLink.key]
+        : existing && existing.lessons ? existing.lessons[s.key] : null;
+      num.value = linkedNum != null && linkedNum !== '' ? String(linkedNum) : '';
+      if (numberLink) {
+        num.disabled = true;
+        num.title = `مرتبط برقم درس ${numberLink.name}`;
+        num.setAttribute('aria-readonly', 'true');
+      }
       const book = document.createElement('input');
       book.type = 'text';
       book.dataset.role = 'book';
       book.maxLength = 140;
-      book.placeholder = s.book;
-      book.value = existing && existing.books && existing.books[s.key]
-        ? String(existing.books[s.key])
-        : s.book;
+      book.placeholder = bookLink ? bookLink.book : s.book;
+      const linkedBook = bookLink && existing && existing.books
+        ? existing.books[bookLink.key]
+        : existing && existing.books ? existing.books[s.key] : '';
+      book.value = linkedBook && String(linkedBook).trim()
+        ? String(linkedBook)
+        : bookLink ? bookLink.book : s.book;
+      if (bookLink) {
+        book.disabled = true;
+        book.title = `مرتبط بكتاب ${bookLink.name}`;
+        book.setAttribute('aria-readonly', 'true');
+      }
       row.append(name, num, book);
       els.daySubjects.appendChild(row);
     }
@@ -1169,11 +1376,17 @@
     const books = {};
     for (const row of $$('.day-subject-row', els.daySubjects)) {
       const key = row.dataset.key;
+      const subject = subjectByKey(key);
       const num = $('input[data-role="number"]', row);
       const book = $('input[data-role="book"]', row);
+      if (subject && linkTarget(subject, 'number')) {
+        lessons[key] = null;
+        books[key] = '';
+        continue;
+      }
       const n = num.value === '' ? null : clampNumber(num.value, 0, 9999);
       lessons[key] = n === null || n === undefined ? null : n;
-      books[key] = book.value.trim();
+      books[key] = subject && linkTarget(subject, 'book') ? '' : book.value.trim();
     }
     const note = els.dayNote.value.trim();
     const dayNoValue = els.dayNo.value === '' ? null : clampNumber(els.dayNo.value, 0, 9999);
@@ -1389,8 +1602,8 @@
         weekdayName(entry.date),
         entry.note || '',
         String(entry.dayNo ?? ''),
-        ...SUBJECTS.map((s) => (entry.lessons ? entry.lessons[s.key] ?? '' : '')),
-        ...SUBJECTS.map((s) => (entry.books ? entry.books[s.key] ?? '' : '')),
+        ...SUBJECTS.map((s) => entryLesson(entry, s) ?? ''),
+        ...SUBJECTS.map((s) => entryBook(entry, s)),
       ].join(' ').toLowerCase();
       return hay.includes(q);
     });
@@ -1483,8 +1696,9 @@
 
       for (const s of SUBJECTS) {
         const td = document.createElement('td');
-        const value = entry.lessons ? entry.lessons[s.key] : null;
-        if (entry.books && entry.books[s.key]) td.title = entry.books[s.key];
+        const value = entryLesson(entry, s);
+        const bookTitle = entryBook(entry, s);
+        if (bookTitle) td.title = bookTitle;
         if (value == null || value === '') {
           const dash = document.createElement('span');
           dash.className = 'cell-empty';
@@ -1867,11 +2081,12 @@
   function exportScheduleEntry(entry) {
     if (!entry) return;
     const items = SUBJECTS
-      .filter((s) => entry.lessons && entry.lessons[s.key] != null && entry.lessons[s.key] !== '')
-      .map((s) => ({
-        subject: s,
-        number: String(entry.lessons[s.key]),
-        book: entry.books && entry.books[s.key] ? String(entry.books[s.key]) : s.book,
+      .map((s) => ({ subject: s, number: entryLesson(entry, s), book: entryBook(entry, s) }))
+      .filter((item) => item.number != null && item.number !== '')
+      .map((item) => ({
+        subject: item.subject,
+        number: String(item.number),
+        book: item.book || (linkTarget(item.subject, 'book') ? linkTarget(item.subject, 'book').book : item.subject.book),
       }));
     if (!items.length) {
       showToast('لا يوجد درس لهذا اليوم', entry.note || `لا توجد أرقام دروس في ${formatDate(entry.date)}.`, 'gold');
@@ -2381,18 +2596,19 @@
       showToast('تعذّر إنشاء القالب', 'قارئ Excel غير متحمّل.', 'error');
       return;
     }
-    const header = ['رقم اليوم', 'اليوم', 'التاريخ', ...SUBJECTS.map((s) => s.name)];
+    const columns = SUBJECTS.filter((s) => !(s.custom && s.linkNumber));
+    const header = ['رقم اليوم', 'اليوم', 'التاريخ', ...columns.map((s) => s.name)];
     const rows = [
       header,
-      [1, 'الأحد', '12-10-2025', ...SUBJECTS.map((s, i) => (i < 3 ? 1 : ''))],
-      [2, 'الاثنين', '13-10-2025', ...SUBJECTS.map((s, i) => (i === 0 || i === 1 || i === 3 ? 2 : ''))],
+      [1, 'الأحد', '12-10-2025', ...columns.map((s, i) => (i < 3 ? 1 : ''))],
+      [2, 'الاثنين', '13-10-2025', ...columns.map((s, i) => (i === 0 || i === 1 || i === 3 ? 2 : ''))],
     ];
     const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 14 }, ...SUBJECTS.map(() => ({ wch: 16 }))];
+    ws['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 14 }, ...columns.map(() => ({ wch: 16 }))];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'الجدول');
 
-    const booksWs = XLSX.utils.aoa_to_sheet([['المادة', 'اسم الكتاب'], ...SUBJECTS.map((s) => [s.name, s.book])]);
+    const booksWs = XLSX.utils.aoa_to_sheet([['المادة', 'اسم الكتاب'], ...columns.map((s) => [s.name, s.book])]);
     booksWs['!cols'] = [{ wch: 20 }, { wch: 48 }];
     XLSX.utils.book_append_sheet(wb, booksWs, 'الكتب');
 
@@ -2543,6 +2759,7 @@
       markUserTouched();
       state.uniform = String(n);
       for (const s of SUBJECTS) {
+        if (linkTarget(s, 'number')) continue;
         state.numbers[s.key] = String(n);
         state.enabled[s.key] = true;
       }
@@ -2572,6 +2789,7 @@
       markUserTouched();
       for (const s of SUBJECTS) {
         state.enabled[s.key] = true;
+        if (linkTarget(s, 'number')) continue;
         if (state.numbers[s.key] === '' || state.numbers[s.key] == null) state.numbers[s.key] = state.uniform || '1';
       }
       state.uniform = computeUniform();
@@ -2630,6 +2848,8 @@
     els.btnDownloadTemplate.addEventListener('click', downloadTemplate);
     els.templateName.addEventListener('input', scheduleTemplatePreview);
     els.templateBook.addEventListener('input', scheduleTemplatePreview);
+    if (els.templateLinkNumber) els.templateLinkNumber.addEventListener('change', scheduleTemplatePreview);
+    if (els.templateLinkBook) els.templateLinkBook.addEventListener('change', scheduleTemplatePreview);
     els.btnSaveTemplate.addEventListener('click', () => saveTemplateFromModal(false));
     els.btnTemplateExcel.addEventListener('click', () => saveTemplateFromModal(true));
     els.btnAddDay.addEventListener('click', () => openDayEditor(null, true));

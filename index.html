@@ -34,6 +34,7 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 4 4"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.2 13.8a4.2 4.2 0 0 0 5.9 0l3-3a4.2 4.2 0 0 0-5.9-5.9l-1.6 1.6"/><path d="M13.8 10.2a4.2 4.2 0 0 0-5.9 0l-3 3a4.2 4.2 0 0 0 5.9 5.9l1.6-1.6"/></symbol>
   </svg>
 
   <div class="topbar">
@@ -311,7 +312,7 @@
       <header class="modal__head">
         <div>
           <h2 id="templateTitle">قالب مادة جديدة</h2>
-          <p>اكتب اسم المادة واسم الكتاب فقط، وسيُنشأ ثمبنيل بنفس التصميم.</p>
+          <p>اكتب اسم المادة واسم الكتاب، ويمكنك ربطه بحقل من الجدول ليتزامن تلقائيًا.</p>
         </div>
         <button type="button" class="icon-btn" data-close="templateModal" aria-label="إغلاق"><svg class="i"><use href="#i-close"/></svg></button>
       </header>
@@ -325,13 +326,25 @@
             <label for="templateBook">اسم الكتاب</label>
             <input type="text" id="templateBook" maxlength="140" placeholder="مثال: كتاب السيرة النبوية" autocomplete="off">
           </div>
+          <div class="field">
+            <label for="templateLinkNumber">رقم الدرس من الجدول <span class="field__optional">اختياري</span></label>
+            <select id="templateLinkNumber">
+              <option value="">رقم مستقل لهذا القالب</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="templateLinkBook">اسم الكتاب من الجدول <span class="field__optional">اختياري</span></label>
+            <select id="templateLinkBook">
+              <option value="">كتاب هذا القالب</option>
+            </select>
+          </div>
         </div>
         <div class="template-preview" aria-hidden="true">
           <canvas id="templatePreview" width="960" height="540"></canvas>
           <span class="template-preview__tag">معاينة حية</span>
         </div>
         <p class="form-error" id="templateError" hidden></p>
-        <p class="field__meta">سيُضاف القالب إلى قائمة المواد وإلى قالب Excel. بعد الحفظ يمكنك تنزيل قالب Excel، تعبئته، ثم استيراده من جديد.</p>
+        <p class="field__meta">عند ربط رقم الدرس أو اسم الكتاب بحقل من الجدول، سيتحدّث القالب تلقائيًا مع كل يوم ومزامنة. القوالب المرتبطة لا تحتاج عمودًا خاصًا في Excel.</p>
       </div>
       <footer class="modal__foot">
         <button type="button" class="btn btn--ghost btn--sm" id="btnTemplateExcel">
