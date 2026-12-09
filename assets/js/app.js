@@ -294,10 +294,7 @@
 
   function subjectIsOn(subject) {
     if (!subject) return false;
-    const number = subjectNumber(subject);
-    if (number === '') return false;
-    const target = linkTarget(subject, 'number');
-    if (target) return !!state.enabled[target.key];
+    if (subjectNumber(subject) === '') return false;
     return !!state.enabled[subject.key];
   }
 
@@ -923,10 +920,9 @@
 
       const check = document.createElement('input');
       check.type = 'checkbox';
-      check.checked = numberLink ? !!state.enabled[numberLink.key] : !!state.enabled[s.key];
-      check.disabled = !!numberLink;
+      check.checked = !!state.enabled[s.key];
       check.setAttribute('aria-label', `تضمين مادة ${s.name}`);
-      if (numberLink) check.title = `مرتبط برقم درس ${numberLink.name}`;
+      if (numberLink) check.title = `تحديد هذا الثمبنيل مستقل عن رقمه المرتبط بـ${numberLink.name}`;
       check.addEventListener('change', () => {
         markUserTouched();
         state.enabled[s.key] = check.checked;
@@ -1026,9 +1022,8 @@
       const numberLink = subject && linkTarget(subject, 'number');
       const on = subject ? subjectIsOn(subject) : false;
       row.classList.toggle('is-on', on);
-      const checked = numberLink ? !!state.enabled[numberLink.key] : !!state.enabled[key];
-      if (check.checked !== checked) check.checked = checked;
-      if (check.disabled !== !!numberLink) check.disabled = !!numberLink;
+      if (check.checked !== !!state.enabled[key]) check.checked = !!state.enabled[key];
+      if (check.disabled) check.disabled = false;
       const value = subject ? subjectNumber(subject) : '';
       if (num.value !== value) num.value = value;
       num.placeholder = numberLink ? '' : '—';
