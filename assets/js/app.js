@@ -712,16 +712,16 @@
     ctx.font = `400 ${plate.label.size}px ${FONT_FAMILY}`;
     ctx.fillText(labelText, plate.label.right, plate.label.baseline);
 
-    // Book title, fitted to the safe width.
+    // Book title, centred on the plate and fitted to the safe width.
     ctx.font = `400 100px ${FONT_FAMILY}`;
     const measured100 = ctx.measureText(bookTitle || '').width || 1;
     let titleSize = Math.min(plate.title.size, (plate.title.maxWidth * 100) / measured100);
     titleSize = Math.max(36, titleSize);
     ctx.font = `400 ${titleSize}px ${FONT_FAMILY}`;
-    ctx.textAlign = 'right';
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#0F7C5A';
     const titleBaseline = plate.title.center + titleSize * 0.336;
-    ctx.fillText(bookTitle || '', plate.title.right, titleBaseline, plate.title.maxWidth);
+    ctx.fillText(bookTitle || '', w / 2, titleBaseline, plate.title.maxWidth);
 
     // Gold date / lesson pills
     roundRectPath(ctx, plate.datePill.x, plate.datePill.y, plate.datePill.w, plate.datePill.h, plate.datePill.r);
